@@ -1,1258 +1,484 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Stock Analyzer - Trading</title>
-  <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
-
-    :root {
-      --bg: #070A12;
-      --card: #0D1118;
-      --border: #1E293B;
-      --text: #E2E8F0;
-      --text-muted: #64748B;
-      --accent: #FF6B00;
-      --accent-glow: rgba(255, 107, 0, 0.4);
-      --green: #1ED760;
-      --red: #FF4D6A;
-      --blue: #3B82F6;
-    }
-
-    body {
-      font-family: 'Segoe UI', system-ui, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-    }
-
-    .app {
-      max-width: 100vw;
-      margin: 0 auto;
-      padding: 0;
-      height: 100vh;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-    }
-
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 16px 24px;
-      background: var(--card);
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    h1 {
-      font-size: 1.25rem;
-      font-weight: 700;
-      background: linear-gradient(90deg, var(--text), var(--accent));
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .type-badge {
-      font-size: 0.7rem;
-      padding: 4px 8px;
-      background: var(--accent-glow);
-      color: var(--accent);
-      border: 1px solid rgba(255, 107, 0, 0.3);
-      border-radius: 4px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-
-    .controls {
-      display: flex;
-      gap: 12px;
-      padding: 12px 24px;
-      background: var(--card);
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
-      z-index: 10;
-    }
-
-    .search-box {
-      flex: 1;
-      min-width: 280px;
-      position: relative;
-    }
-
-    .search-box input {
-      width: 100%;
-      padding: 12px 48px 12px 16px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      color: var(--text);
-      font-size: 1rem;
-      outline: none;
-      transition: border-color 0.2s;
-    }
-
-    .search-box input:focus {
-      border-color: var(--accent);
-    }
-
-    .search-box button {
-      position: absolute;
-      right: 8px;
-      top: 8px;
-      bottom: 8px;
-      background: transparent;
-      border: none;
-      color: var(--text-muted);
-      cursor: pointer;
-    }
-
-    .type-toggle {
-      display: flex;
-      background: var(--border);
-      border-radius: 6px;
-      padding: 4px;
-    }
-
-    .type-toggle button {
-      padding: 8px 20px;
-      background: transparent;
-      border: none;
-      color: var(--text-muted);
-      font-size: 0.85rem;
-      cursor: pointer;
-      transition: all 0.2s;
-      border-radius: 4px;
-    }
-
-    .type-toggle button.active {
-      background: var(--accent);
-      color: var(--bg);
-      font-weight: 600;
-    }
-
-    .search-results {
-      position: absolute;
-      top: calc(100% + 4px);
-      left: 0;
-      right: 0;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      max-height: 300px;
-      overflow-y: auto;
-      z-index: 100;
-      display: none;
-    }
-
-    .search-results.show {
-      display: block;
-    }
-
-    .search-result-item {
-      padding: 12px 16px;
-      cursor: pointer;
-      border-bottom: 1px solid var(--border);
-      transition: background 0.15s;
-    }
-
-    .search-result-item:last-child {
-      border-bottom: none;
-    }
-
-    .search-result-item:hover {
-      background: var(--border);
-    }
-
-    .search-result-symbol {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-weight: 600;
-      color: var(--accent);
-    }
-
-    .exchange-badge {
-      font-size: 0.65rem;
-      padding: 2px 6px;
-      background: rgba(59, 130, 246, 0.2);
-      color: var(--blue);
-      border-radius: 4px;
-      border: 1px solid rgba(59, 130, 246, 0.3);
-    }
-
-    .currency-badge {
-      font-size: 0.65rem;
-      padding: 2px 6px;
-      background: rgba(255, 107, 0, 0.2);
-      color: var(--accent);
-      border-radius: 4px;
-      border: 1px solid rgba(255, 107, 0, 0.3);
-    }
-
-    .search-result-name {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      margin-top: 2px;
-    }
-
-    .chart-area {
-      flex: 1;
-      position: relative;
-      background: var(--bg);
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-    }
-
-    canvas {
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-
-    .bottom-panel {
-      min-height: 60px;
-      height: 60px;
-      max-height: 60px;
-      background: var(--card);
-      border-top: 1px solid var(--border);
-      overflow: hidden;
-      flex-shrink: 1;
-      z-index: 5;
-      transition: max-height 0.4s ease;
-    }
-    .bottom-panel.expanded {
-      position: fixed;
-      inset: 0;
-      max-height: none;
-      height: 100vh;
-      width: 100vw;
-      overflow-y: auto;
-      z-index: 50;
-    }
-
-    .panel-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 12px 20px;
-      border-bottom: 1px solid var(--border);
-      background: rgba(13, 17, 24, 0.8);
-      cursor: pointer;
-      user-select: none;
-    }
-
-    .panel-header h2 {
-      font-size: 0.85rem;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      color: var(--text-muted);
-    }
-
-    .empty-state {
-      padding: 24px;
-      text-align: center;
-      color: var(--text-muted);
-    }
-
-    .empty-state p {
-      font-size: 0.9rem;
-    }
-
-    .empty-state small {
-      font-size: 0.75rem;
-      opacity: 0.7;
-    }
-
-    .result-header {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr 1fr;
-      gap: 16px;
-      padding: 16px 20px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .stat-box {
-      padding: 16px;
-      background: var(--bg);
-      border-radius: 8px;
-      border: 1px solid var(--border);
-    }
-
-    .stat-label {
-      font-size: 0.7rem;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: var(--text-muted);
-      margin-bottom: 6px;
-    }
-
-    .stat-value {
-      font-size: 1.1rem;
-      font-weight: 700;
-    }
-
-    .stat-value.positive { color: var(--green); }
-    .stat-value.negative { color: var(--red); }
-
-    .verdict-box {
-      grid-column: span 2;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 16px;
-      background: var(--bg);
-      border-radius: 8px;
-      border: 1px solid var(--border);
-    }
-
-    .verdict-badge {
-      padding: 6px 16px;
-      border-radius: 20px;
-      font-weight: 700;
-      font-size: 0.85rem;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-
-    .verdict-badge.buy {
-      background: rgba(30, 215, 96, 0.2);
-      color: var(--green);
-      border: 1px solid rgba(30, 215, 96, 0.3);
-    }
-
-    .verdict-badge.sell {
-      background: rgba(255, 77, 106, 0.2);
-      color: var(--red);
-      border: 1px solid rgba(255, 77, 106, 0.3);
-    }
-
-    .verdict-badge.hold {
-      background: rgba(255, 107, 0, 0.2);
-      color: var(--accent);
-      border: 1px solid rgba(255, 107, 0, 0.3);
-    }
-
-    .verdict-text {
-      font-size: 0.85rem;
-      color: var(--text-muted);
-    }
-
-    .actions-row {
-      padding: 12px 20px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      gap: 12px;
-    }
-
-    .btn {
-      padding: 10px 20px;
-      border-radius: 6px;
-      border: none;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-      font-size: 0.9rem;
-    }
-
-    .btn-primary {
-      background: var(--accent);
-      color: var(--bg);
-    }
-
-    .btn-primary:hover {
-      opacity: 0.9;
-    }
-
-    .btn-outline {
-      background: transparent;
-      color: var(--text);
-      border: 1px solid var(--border);
-    }
-
-    .btn-outline:hover {
-      border-color: var(--accent);
-    }
-
-    .budget-calc {
-      padding: 16px 20px;
-      background: var(--bg);
-      border-bottom: 1px solid var(--border);
-    }
-
-    .budget-calc h3 {
-      font-size: 0.8rem;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      color: var(--text-muted);
-      margin-bottom: 12px;
-    }
-
-    .budget-inputs {
-      display: flex;
-      gap: 12px;
-      align-items: center;
-    }
-
-    .budget-inputs input {
-      flex: 1;
-      padding: 10px 14px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      color: var(--text);
-      font-size: 0.9rem;
-    }
-
-    .budget-result {
-      display: flex;
-      gap: 24px;
-      margin-top: 12px;
-      font-size: 0.9rem;
-    }
-
-    .budget-item {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .budget-item-label {
-      color: var(--text-muted);
-      font-size: 0.75rem;
-    }
-
-    .budget-item-value {
-      font-weight: 700;
-    }
-
-    .budget-item-value.profit { color: var(--green); }
-    .budget-item-value.loss { color: var(--red); }
-
-    .indicators-panel {
-      padding: 12px 20px;
-      background: var(--card);
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-      gap: 12px;
-    }
-
-    .indicator-item {
-      padding: 10px;
-      background: var(--bg);
-      border-radius: 6px;
-      border: 1px solid var(--border);
-    }
-
-    .indicator-label {
-      font-size: 0.7rem;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      margin-bottom: 4px;
-    }
-
-    .indicator-value {
-      font-size: 0.9rem;
-      font-weight: 700;
-    }
-
-    .download-section {
-      padding: 12px 20px;
-      border-top: 1px solid var(--border);
-    }
-
-    .download-content {
-      display: flex;
-      gap: 12px;
-      align-items: center;
-      background: var(--bg);
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      padding: 12px 16px;
-    }
-
-    .download-btn {
-      flex: 1;
-      text-align: left;
-      font-size: 0.85rem;
-      color: var(--text-muted);
-    }
-
-    .download-btn .key {
-      color: var(--text);
-      font-weight: 600;
-    }
-
-    .download-btn .val {
-      color: var(--text-muted);
-      font-size: 0.8rem;
-    }
-
-    .toast {
-      position: fixed;
-      bottom: 24px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px 24px;
-      color: var(--text);
-      z-index: 1000;
-      display: none;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    @media (max-width: 768px) {
-      .result-header {
-        grid-template-columns: 1fr;
-      }
-      .verdict-box {
-        grid-column: span 1;
-      }
-      .budget-inputs {
-        flex-direction: column;
-      }
-      .budget-result {
-        flex-direction: column;
-      }
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Analyzer</title>
+<style>
+  :root { color-scheme:dark; --bg:#070a12; --card:#0e131dcc; --solid:#0e131d; --ink:#e8edf6; --muted:#7d8aa3; --line:#1f2a3d; --accent:#ff7a1a; --up:#22d97a; --down:#ff4d6a; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; min-height:100vh; color:var(--ink); font:14px/1.5 "Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums;
+    background:radial-gradient(900px 500px at 85% -10%,#ff7a1a22,transparent 70%),radial-gradient(800px 500px at -10% 30%,#3b6cff1c,transparent 70%),var(--bg); background-attachment:fixed; }
+  header { position:sticky; top:0; z-index:10; display:flex; gap:16px; align-items:center; flex-wrap:wrap; padding:12px 22px; border-bottom:1px solid var(--line); background:#070a12e6; backdrop-filter:blur(12px); }
+  h1 { font-size:18px; margin:0; letter-spacing:.3px; display:flex; align-items:center; gap:10px; }
+  .logo { width:28px; height:28px; border-radius:8px; background:linear-gradient(135deg,var(--accent),#ffc04d); display:grid; place-items:center; color:#160b00; font-weight:800; box-shadow:0 0 22px #ff7a1a66; }
+  .search { position:relative; flex:1; min-width:220px; max-width:520px; }
+  input { width:100%; padding:10px 14px; border:1px solid var(--line); border-radius:10px; background:var(--solid); color:var(--ink); font:inherit; outline:none; }
+  input:focus { border-color:var(--accent); box-shadow:0 0 0 3px #ff7a1a33; }
+  button { font:inherit; cursor:pointer; border:1px solid var(--line); border-radius:9px; background:transparent; color:var(--ink); padding:7px 13px; transition:border-color .15s,background .15s,transform .15s; }
+  button:hover { border-color:var(--accent); }
+  button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  #results { position:absolute; top:calc(100% + 6px); left:0; right:0; z-index:20; background:var(--solid); border:1px solid var(--line); border-radius:12px; max-height:340px; overflow:auto; box-shadow:0 18px 40px #000a; }
+  #results button { display:block; width:100%; text-align:left; border:0; border-radius:0; }
+  #results button:hover, #results button:focus { background:#1a2334; }
+  .live { margin-left:auto; display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+  #dot { width:9px; height:9px; border-radius:50%; background:var(--muted); flex:none; }
+  #dot.on { background:var(--up); animation:pulse 1.8s infinite; }
+  #dot.off { background:var(--down); }
+  @keyframes pulse { 0% { box-shadow:0 0 0 0 #22d97a99; } 100% { box-shadow:0 0 0 9px #22d97a00; } }
+  main { display:grid; grid-template-columns:310px minmax(0,1fr); gap:18px; padding:18px 22px; max-width:1360px; margin:auto; }
+  @media (max-width:800px) { main { grid-template-columns:minmax(0,1fr); padding:16px; } main > aside { order:2; } header { padding:12px 16px; } .live { margin-left:0; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:18px; box-shadow:0 10px 30px #0005; }
+  h2 { font-size:12px; margin:0 0 12px; color:var(--muted); font-weight:600; letter-spacing:1.2px; text-transform:uppercase; }
+  .row { display:grid; grid-template-columns:minmax(0,1fr) 48px auto; align-items:center; gap:8px; width:100%; border:1px solid transparent; padding:9px 10px; text-align:left; margin-bottom:4px; }
+  .row:hover { background:#161e2e; transform:translateX(2px); }
+  .row[aria-current="true"] { background:linear-gradient(90deg,#ff7a1a26,transparent); border-color:#ff7a1a55; }
+  .row > span:last-child { text-align:right; }
+  .row svg { width:48px; height:26px; }
+  .row strong { display:block; overflow:hidden; text-overflow:ellipsis; }
+  small { display:block; color:var(--muted); font-size:12px; }
+  .up { color:var(--up); } .down { color:var(--down); }
+  .quote-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; }
+  #name { font-size:20px; }
+  #price { font-size:clamp(34px,6vw,52px); font-weight:800; letter-spacing:-1px; line-height:1.15; transition:color .3s,text-shadow .3s; }
+  #price.up { text-shadow:0 0 26px #22d97a88; } #price.down { text-shadow:0 0 26px #ff4d6a88; }
+  .pill { display:inline-block; font-weight:700; padding:2px 11px; border-radius:99px; margin-right:6px; }
+  .pill.up { background:#22d97a1f; } .pill.down { background:#ff4d6a1f; }
+  .badge { display:inline-block; font-size:12px; padding:2px 10px; border-radius:99px; border:1px solid var(--line); color:var(--muted); }
+  .toolbar { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:16px; }
+  .tabs { display:inline-flex; gap:4px; padding:4px; background:#090d16; border:1px solid var(--line); border-radius:11px; }
+  .tabs button { border:0; padding:5px 14px; color:var(--muted); }
+  .tabs button[aria-pressed="true"] { background:var(--accent); color:#160b00; font-weight:700; }
+  #readout { color:var(--muted); font-size:12px; }
+  #chart { width:100%; height:340px; display:block; margin-top:8px; touch-action:pan-y; cursor:crosshair; }
+  .dayrange { margin:14px 0 4px; }
+  .track { position:relative; height:6px; border-radius:9px; background:linear-gradient(90deg,var(--down),#ffc04d,var(--up)); }
+  .track i { position:absolute; top:-4px; width:14px; height:14px; margin-left:-7px; border-radius:50%; background:#fff; box-shadow:0 0 10px #fff9; transition:left .6s; }
+  .ends { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; margin-top:6px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-top:14px; }
+  .stats > div { padding:10px 12px; border:1px solid var(--line); border-radius:11px; background:#0a0f19; }
+  .stats strong { font-size:15px; }
+  .signal { display:grid; grid-template-columns:220px minmax(0,1fr); gap:20px; align-items:center; }
+  @media (max-width:560px) { .signal { grid-template-columns:minmax(0,1fr); justify-items:center; text-align:center; } }
+  .gauge { width:220px; display:block; }
+  #needle { transition:transform .9s cubic-bezier(.3,1.4,.5,1); transform-origin:110px 110px; }
+  #verdict { font-size:30px; font-weight:800; letter-spacing:1px; }
+  .note { color:var(--muted); font-size:12.5px; }
+  .error { color:var(--down); }
+  @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
+</style>
 </head>
 <body>
-  <div class="app">
-    <header>
-      <div class="brand">
-        <div style="width:8px;height:8px;background:var(--accent);border-radius:50%"></div>
-        <h1>Stock Analyzer</h1>
-      </div>
-      <div class="type-badge" id="typeBadge">STOCKS</div>
-    </header>
-
-    <div class="controls">
-      <div class="search-box">
-        <input type="text" id="searchInput" placeholder="Search symbol (e.g., RELIANCE, TCS, AAPL, BTC/USD)..." autocomplete="off">
-        <button id="clearSearch" title="Clear">✕</button>
-        <div class="search-results" id="searchResults"></div>
-      </div>
-      <div class="type-toggle">
-        <button id="typeStock" class="active">Stocks</button>
-        <button id="typeCrypto">Crypto</button>
-      </div>
-    </div>
-
-    <div class="chart-area">
-      <canvas id="chart"></canvas>
-      <div id="loadingOverlay" style="position:absolute;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;z-index:20;">
-        <div style="text-align:center;color:var(--text-muted);">
-          <div style="width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 12px;"></div>
-          <div>Analyzing...</div>
-        </div>
-      </div>
-    </div>
-
-    <div id="bottomPanel" class="bottom-panel">
-      <div class="panel-header">
-        <h2>Analysis & Trading Signals</h2>
-        <span id="panelToggle" style="font-size:1.2rem;">▼</span>
-      </div>
-
-      <div id="emptyState" class="empty-state" style="display:flex;">
-        <p>Search and analyze any stock or cryptocurrency</p>
-        <small>Supports NSE, BSE, US stocks, and crypto pairs</small>
-      </div>
-
-      <div id="resultContent" style="display:none;">
-        <div class="result-header">
-          <div class="stat-box">
-            <div class="stat-label">Current Price</div>
-            <div class="stat-value" id="currentPrice">₹0.00</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Predicted Price</div>
-            <div class="stat-value" id="predictedPrice">₹0.00</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Expected Return</div>
-            <div class="stat-value" id="returnValue">0%</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Confidence</div>
-            <div class="stat-value" id="confidenceValue">0%</div>
-          </div>
-        </div>
-
-        <div class="verdict-box">
-          <div class="verdict-badge hold" id="verdictBadge">HOLD</div>
-          <div class="verdict-text" id="verdictReason">No analysis yet</div>
-        </div>
-
-        <div class="actions-row">
-          <button class="btn btn-primary" id="downloadBtn">📥 Download Data (CSV)</button>
-          <button class="btn btn-outline" id="resetBtn">Clear</button>
-        </div>
-
-        <div class="budget-calc">
-          <h3>Investment Return Calculator</h3>
-          <div class="budget-inputs">
-            <input type="number" id="investAmount" placeholder="Investment amount (₹)" min="0" step="100">
-            <button class="btn btn-primary" id="calcBtn">Calculate</button>
-          </div>
-          <div class="budget-result" id="budgetResult" style="display:none;">
-            <div class="budget-item">
-              <div class="budget-item-label">Shares / Units</div>
-              <div class="budget-item-value" id="resultShares">0</div>
-            </div>
-            <div class="budget-item">
-              <div class="budget-item-label">Future Value</div>
-              <div class="budget-item-value" id="resultFuture">₹0</div>
-            </div>
-            <div class="budget-item">
-              <div class="budget-item-label">Expected Profit/Loss</div>
-              <div class="budget-item-value profit" id="resultProfit">₹0</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="indicators-panel">
-          <div class="indicator-item">
-            <div class="indicator-label">Direction</div>
-            <div class="indicator-value" id="indicatorDirection">-</div>
-          </div>
-          <div class="indicator-item">
-            <div class="indicator-label">RSI (14)</div>
-            <div class="indicator-value" id="indicatorRSI">-</div>
-          </div>
-          <div class="indicator-item">
-            <div class="indicator-label">Momentum (ROC)</div>
-            <div class="indicator-value" id="indicatorROC">-</div>
-          </div>
-          <div class="indicator-item">
-            <div class="indicator-label">BB Position</div>
-            <div class="indicator-value" id="indicatorBB">-</div>
-          </div>
-          <div class="indicator-item">
-            <div class="indicator-label">Signal Strength</div>
-            <div class="indicator-value" id="indicatorSignal">-</div>
-          </div>
-          <div class="indicator-item">
-            <div class="indicator-label">Source</div>
-            <div class="indicator-value" id="indicatorSource">-</div>
-          </div>
-        </div>
-
-        <div class="download-section">
-          <div class="download-content">
-            <span class="download-btn">
-              <span class="key">Symbol:</span> <span class="val" id="dlSymbol">-</span>
-            </span>
-            <span class="download-btn">
-              <span class="key">Type:</span> <span class="val" id="dlType">-</span>
-            </span>
-            <span class="download-btn">
-              <span class="key">Last Updated:</span> <span class="val" id="dlUpdated">-</span>
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
+<header>
+  <h1><span class="logo">₹</span>Stock Analyzer</h1>
+  <div class="search">
+    <input id="q" type="search" placeholder="Search NSE, BSE, US stocks or crypto   ( press / )" autocomplete="off" aria-label="Search symbols">
+    <div id="results" hidden></div>
   </div>
+  <div class="live"><span id="dot"></span><span id="status" role="status">Connecting…</span></div>
+</header>
+<main>
+  <aside>
+    <div class="card"><h2>Watchlist</h2><div id="watchlist"></div></div>
+  </aside>
+  <div>
+    <section class="card">
+      <div class="quote-head">
+        <div><strong id="name">Loading…</strong><small id="meta"></small></div>
+        <button id="watch">Add to watchlist</button>
+      </div>
+      <div id="price">–</div>
+      <div><span id="change"></span> <span class="badge" id="market"></span></div>
+      <div class="toolbar">
+        <div class="tabs">
+          <button data-view="today" aria-pressed="true">Today</button>
+          <button data-view="daily" aria-pressed="false">60 days</button>
+        </div>
+        <span id="readout"></span>
+      </div>
+      <canvas id="chart" role="img" aria-label="Candlestick chart with volume"></canvas>
+      <div class="dayrange">
+        <div class="track"><i id="marker" style="left:50%"></i></div>
+        <div class="ends"><span id="low">–</span><span>Day range</span><span id="high">–</span></div>
+      </div>
+      <div class="stats" id="stats"></div>
+    </section>
+    <section class="card">
+      <h2>5-day outlook</h2>
+      <div id="outlook" class="note">Loading analysis…</div>
+      <div id="analysis" hidden>
+        <div class="signal">
+          <svg class="gauge" viewBox="0 0 220 125" aria-hidden="true">
+            <path d="M20 110 A90 90 0 0 1 65 32" fill="none" stroke="var(--down)" stroke-width="16"/>
+            <path d="M68 30.5 A90 90 0 0 1 152 30.5" fill="none" stroke="#ffc04d" stroke-width="16"/>
+            <path d="M155 32 A90 90 0 0 1 200 110" fill="none" stroke="var(--up)" stroke-width="16"/>
+            <g id="needle"><path d="M107 110 L110 36 L113 110 Z" fill="var(--ink)"/></g>
+            <circle cx="110" cy="110" r="8" fill="var(--accent)"/>
+          </svg>
+          <div><div id="verdict"></div><div id="reason"></div></div>
+        </div>
+        <div class="stats" id="indicators"></div>
+        <p><label>Amount to model (₹)<input id="amount" type="number" min="0" value="10000"></label></p>
+        <div id="returns"></div>
+        <p><button id="download">Download price history (CSV)</button></p>
+        <p class="note">Direction comes from a statistical model trained on this stock's own price history and checked on days it had not seen. Past results do not guarantee future ones, a few stocks can pass the check by luck, and news or earnings can break the range. This is not investment advice.</p>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+let watchlist = store.get('watchlist', ['RELIANCE.NS', 'TCS.NS', 'HDFCBANK.NS', 'INFY.NS']);
+let selected = store.get('selected', watchlist[0] || 'RELIANCE.NS');
+let lastPrice = null, analysis = null, marketOpen = true, failures = 0, quoteTimer, listTimer;
+const quotes = {};
 
-  <div id="toast" class="toast"></div>
+const money = (n, cur = 'INR') => new Intl.NumberFormat(cur === 'INR' ? 'en-IN' : 'en-US',
+  { style: 'currency', currency: cur, maximumFractionDigits: n < 10 ? 4 : 2 }).format(n);
+const signed = n => (n >= 0 ? '+' : '') + n.toFixed(2);
+const tone = n => n >= 0 ? 'up' : 'down';
+function el(tag, props = {}, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+// If this page was opened as a file or by another web server, talk to the app server directly
+let apiBase;
+async function findServer() {
+  for (const base of ['', 'http://localhost:3008']) {
+    try {
+      const res = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(4000) });
+      if ((await res.json()).status === 'ok') return base;
+    } catch { /* try the next one */ }
+  }
+  throw new Error('Server not running. Double-click start.bat and keep its window open');
+}
+async function api(path) {
+  apiBase ??= await findServer();
+  let res;
+  try {
+    res = await fetch(apiBase + path, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+  } catch {
+    apiBase = undefined;
+    throw new Error('Lost connection to the server. Check that the start.bat window is still open');
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
+  return body;
+}
+const stat = (label, value) => el('div', {}, el('small', { textContent: label }), el('strong', { textContent: value }));
 
-  <script>
-    // State
-    let currentSymbol = '';
-    let currentType = 'stock';
-    let chartData = [];
-    let predictionData = null;
-    let isIndianStock = false;
-    let ctx = null;
+// ---------- Canvas chart: candles, volume, crosshair ----------
+let view = 'today', liveQuote = null, hover = null;
 
-    // DOM Elements
-    const searchInput = document.getElementById('searchInput');
-    const clearSearchBtn = document.getElementById('clearSearch');
-    const searchResults = document.getElementById('searchResults');
-    const typeStock = document.getElementById('typeStock');
-    const typeCrypto = document.getElementById('typeCrypto');
-    const typeBadge = document.getElementById('typeBadge');
-    const resultContent = document.getElementById('resultContent');
-    const emptyState = document.getElementById('emptyState');
-    const loadingOverlay = document.getElementById('loadingOverlay');
-    const chartCanvas = document.getElementById('chart');
-    const toast = document.getElementById('toast');
-
-    // Result elements
-    const currentPriceEl = document.getElementById('currentPrice');
-    const predictedPriceEl = document.getElementById('predictedPrice');
-    const returnValueEl = document.getElementById('returnValue');
-    const confidenceValueEl = document.getElementById('confidenceValue');
-    const verdictBadgeEl = document.getElementById('verdictBadge');
-    const verdictReasonEl = document.getElementById('verdictReason');
-    const indicatorDirectionEl = document.getElementById('indicatorDirection');
-    const indicatorRSIEl = document.getElementById('indicatorRSI');
-    const indicatorROCEl = document.getElementById('indicatorROC');
-    const indicatorBBEl = document.getElementById('indicatorBB');
-    const indicatorSignalEl = document.getElementById('indicatorSignal');
-    const indicatorSourceEl = document.getElementById('indicatorSource');
-
-    // Download elements
-    const downloadBtn = document.getElementById('downloadBtn');
-    const dlSymbolEl = document.getElementById('dlSymbol');
-    const dlTypeEl = document.getElementById('dlType');
-    const dlUpdatedEl = document.getElementById('dlUpdated');
-
-    // Budget elements
-    const investAmountEl = document.getElementById('investAmount');
-    const calcBtn = document.getElementById('calcBtn');
-    const budgetResultEl = document.getElementById('budgetResult');
-    const resultSharesEl = document.getElementById('resultShares');
-    const resultFutureEl = document.getElementById('resultFuture');
-    const resultProfitEl = document.getElementById('resultProfit');
-
-    // Format price in INR
-    function formatPrice(price) {
-      return '₹' + price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Merge 1-minute bars into 5-minute candles
+function toCandles(bars, seconds = 300) {
+  const out = [];
+  for (const bar of bars) {
+    const t = Math.floor(bar.t / seconds) * seconds;
+    const last = out.at(-1);
+    if (last?.t !== t) out.push({ ...bar, t });
+    else {
+      last.high = Math.max(last.high, bar.high);
+      last.low = Math.min(last.low, bar.low);
+      last.close = bar.close;
+      last.volume += bar.volume;
     }
-
-    // Format compact price
-    function formatPriceCompact(price) {
-      return '₹' + price.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-    }
-
-    // Check if Indian stock
-    function checkIndianStock(symbol) {
-      return symbol.includes('.NS') || symbol.includes('.BO') || symbol.includes('.BSE');
-    }
-
-    // Type toggle
-    function setType(type) {
-      currentType = type;
-      typeStock.classList.toggle('active', type === 'stock');
-      typeCrypto.classList.toggle('active', type === 'crypto');
-      typeBadge.textContent = type === 'stock' ? 'STOCKS' : 'CRYPTO';
-      searchInput.placeholder = type === 'stock'
-        ? 'Search symbol (e.g., RELIANCE, TCS, AAPL)...'
-        : 'Search symbol (e.g., BTC/USD, ETH/USD)...';
-      clearResults();
-    }
-
-    typeStock.addEventListener('click', () => setType('stock'));
-    typeCrypto.addEventListener('click', () => setType('crypto'));
-
-    // Clear search
-    clearSearchBtn.addEventListener('click', () => {
-      searchInput.value = '';
-      clearSearchBtn.style.display = 'none';
-      searchResults.classList.remove('show');
-    });
-
-    searchInput.addEventListener('input', () => {
-      clearSearchBtn.style.display = searchInput.value.trim() ? 'block' : 'none';
-    });
-
-    // Search input
-    let searchDebounce;
-    searchInput.addEventListener('input', (e) => {
-      const q = e.target.value.trim();
-      clearTimeout(searchDebounce);
-      if (q.length < 1) {
-        searchResults.classList.remove('show');
-        return;
-      }
-      searchDebounce = setTimeout(async () => {
-        try {
-          const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
-          const data = await res.json();
-          renderSearchResults(data.results || []);
-        } catch (err) {
-          console.error('Search error:', err);
-        }
-      }, 200);
-    });
-
-    searchInput.addEventListener('focus', () => {
-      if (searchInput.value.trim().length >= 1) {
-        searchResults.classList.add('show');
-      }
-    });
-
-    document.addEventListener('click', (e) => {
-      if (!e.target.closest('.search-box')) {
-        searchResults.classList.remove('show');
-      }
-    });
-
-    function renderSearchResults(results) {
-      if (!results.length) {
-        searchResults.innerHTML = '<div class="search-result-item" style="color: var(--text-muted); cursor: default;">No results found</div>';
-        searchResults.classList.add('show');
-        return;
-      }
-
-      searchResults.innerHTML = results.slice(0, 10).map(r => {
-        const symbol = r['1. symbol'] || r.symbol || r.displaySymbol || '';
-        const name = r['2. name'] || r.name || r.description || '';
-        const type = r['3. type'] || r.type || '';
-        const region = r['4. region'] || r.region || '';
-        const exchange = r.exchange || '';
-        const isIndian = checkIndianStock(symbol);
-        const currencyBadge = isIndian ? '<span class="currency-badge">INR</span>' : '';
-        const exchangeBadge = exchange ? `<span class="exchange-badge">${exchange}</span>` : '';
-        return `
-          <div class="search-result-item" data-symbol="${symbol}">
-            <div class="search-result-symbol">${symbol} ${currencyBadge} ${exchangeBadge}</div>
-            <div class="search-result-name">${name} ${type ? '· ' + type : ''} ${region ? '· ' + region : ''}</div>
-          </div>
-        `;
-      }).join('');
-      searchResults.classList.add('show');
-    }
-
-    // Select search result - clears input and analyzes
-    searchResults.addEventListener('click', (e) => {
-      const item = e.target.closest('.search-result-item[data-symbol]');
-      if (item) {
-        const symbol = item.dataset.symbol;
-        searchInput.value = symbol;
-        clearSearchBtn.style.display = 'block';
-        searchResults.classList.remove('show');
-        analyzeSymbol(symbol);
-      }
-    });
-
-    // Enter key
-    searchInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        const symbol = searchInput.value.trim();
-        if (symbol) analyzeSymbol(symbol);
-      }
-    });
-
-    // Analyze symbol
-    async function analyzeSymbol(symbol) {
-      if (!symbol) return;
-
-      currentSymbol = symbol;
-      isIndianStock = checkIndianStock(symbol);
-      loadingOverlay.style.display = 'flex';
-      resultContent.style.display = 'none';
-      emptyState.style.display = 'none';
-
-      try {
-        const res = await fetch(`/api/predict?symbol=${encodeURIComponent(symbol)}&type=${currentType}`);
-        const data = await res.json();
-
-        if (!res.ok) {
-          throw new Error(data.error || 'Failed to fetch prediction');
-        }
-
-        predictionData = data;
-        chartData = data.chartData || [];
-        renderResults(data);
-      } catch (error) {
-        showToast(error.message);
-        loadingOverlay.style.display = 'none';
-      }
-    }
-
-    // Render results
-    function renderResults(data) {
-      resultContent.style.display = 'block';
-      emptyState.style.display = 'none';
-      loadingOverlay.style.display = 'none';
-      expandPanel();
-
-      const pred = data.prediction;
-      const budget = data.budgetInfo;
-
-      // Direction badge
-      indicatorDirectionEl.textContent = pred.direction;
-      indicatorDirectionEl.className = 'indicator-value ' +
-        (pred.direction === 'RISE' ? 'positive' : pred.direction === 'FALL' ? 'negative' : '');
-
-      // Stats
-      currentPriceEl.textContent = formatPrice(budget.currentPrice);
-      predictedPriceEl.textContent = formatPrice(budget.predictedPrice);
-      returnValueEl.textContent = (pred.expectedReturn >= 0 ? '+' : '') + pred.expectedReturn.toFixed(2) + '%';
-      returnValueEl.className = 'stat-value ' + (pred.expectedReturn >= 0 ? 'positive' : 'negative');
-      confidenceValueEl.textContent = pred.confidence + '%';
-
-      // Verdict
-      verdictBadgeEl.textContent = budget.verdict;
-      verdictBadgeEl.className = 'verdict-badge ' + budget.verdict.toLowerCase();
-      verdictReasonEl.textContent = budget.verdictReason;
-
-      // Indicators
-      const ind = pred.indicators || {};
-      indicatorRSIEl.textContent = ind.rsi || '-';
-      indicatorRSIEl.className = 'indicator-value ' +
-        (ind.rsi > 70 ? 'negative' : ind.rsi < 30 ? 'positive' : '');
-      indicatorROCEl.textContent = ind.roc10 !== undefined ? ind.roc10.toFixed(2) + '%' : '-';
-      indicatorROCEl.className = 'indicator-value ' +
-        (ind.roc10 > 0 ? 'positive' : ind.roc10 < 0 ? 'negative' : '');
-      indicatorBBEl.textContent = ind.bbPosition !== undefined ? ind.bbPosition + '%' : '-';
-      indicatorSignalEl.textContent = ind.weightedSignal !== undefined ? ind.weightedSignal.toFixed(4) : '-';
-      indicatorSignalEl.className = 'indicator-value ' +
-        (ind.weightedSignal > 0 ? 'positive' : ind.weightedSignal < 0 ? 'negative' : '');
-      indicatorSourceEl.textContent = data.source || '-';
-
-      // Download info
-      dlSymbolEl.textContent = data.symbol;
-      dlTypeEl.textContent = data.type;
-      dlUpdatedEl.textContent = data.lastUpdated || '-';
-
-      // Budget calculator
-      budgetResultEl.style.display = 'none';
-      investAmountEl.value = '';
-
-      // Chart
-      drawChart();
-    }
-
-    // Chart drawing
-    function drawChart() {
-      const dpr = window.devicePixelRatio || 1;
-      const rect = chartCanvas.getBoundingClientRect();
-
-      chartCanvas.width = Math.floor(rect.width * dpr);
-      chartCanvas.height = Math.floor(rect.height * dpr);
-
-      ctx = chartCanvas.getContext('2d');
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.scale(dpr, dpr);
-      ctx.imageSmoothingEnabled = false;
-
-      chartCanvas.style.width = rect.width + 'px';
-      chartCanvas.style.height = rect.height + 'px';
-
-      const width = rect.width;
-      const height = rect.height;
-      const padding = { top: 30, right: 120, bottom: 40, left: 60 };
-
-      if (chartData.length === 0) return;
-
-      // Calculate scales
-      const prices = chartData.flatMap(d => [d.high, d.low]);
-      const minPrice = Math.min(...prices);
-      const maxPrice = Math.max(...prices);
-      const priceRange = maxPrice - minPrice || 1;
-
-      const xScale = (width - padding.left - padding.right) / Math.max(1, chartData.length - 1);
-      const yScale = (height - padding.top - padding.bottom) / priceRange;
-
-      const toX = (i) => padding.left + i * xScale;
-      const toY = (price) => padding.top + (maxPrice - price) * yScale;
-
-      // Clear
-      ctx.clearRect(0, 0, width, height);
-
-      // Grid lines
-      ctx.strokeStyle = 'rgba(30, 41, 59, 0.3)';
-      ctx.lineWidth = 1;
-
-      for (let i = 0; i <= 5; i++) {
-        const y = padding.top + ((height - padding.top - padding.bottom) / 5) * i;
-        ctx.beginPath();
-        ctx.moveTo(padding.left, y);
-        ctx.lineTo(width - padding.right, y);
-        ctx.stroke();
-
-        const price = maxPrice - (priceRange / 5) * i;
-        ctx.fillStyle = 'var(--text-muted)';
-        ctx.font = '11px system-ui';
-        ctx.textAlign = 'right';
-        ctx.fillText(formatPriceCompact(price), padding.left - 10, y + 4);
-      }
-
-      for (let i = 0; i <= 5; i++) {
-        const x = padding.left + ((width - padding.left - padding.right) / 5) * i;
-        ctx.beginPath();
-        ctx.moveTo(x, padding.top);
-        ctx.lineTo(x, height - padding.bottom);
-        ctx.stroke();
-
-        const idx = Math.round((chartData.length - 1) * i / 5);
-        if (chartData[idx]) {
-          ctx.fillStyle = 'var(--text-muted)';
-          ctx.font = '10px system-ui';
-          ctx.textAlign = 'center';
-          ctx.fillText(chartData[idx].date, x, height - padding.bottom + 18);
-        }
-      }
-
-      // Draw candlesticks
-      const candleWidth = Math.max(1, xScale * 0.55);
-
-      chartData.forEach((d, i) => {
-        const x = toX(i);
-        const openY = toY(d.open);
-        const closeY = toY(d.close);
-        const highY = toY(d.high);
-        const lowY = toY(d.low);
-
-        const isGreen = d.close >= d.open;
-        const color = isGreen ? '#1ED760' : '#FF4D6A';
-
-        // Wick
-        ctx.beginPath();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
-        ctx.moveTo(x, highY);
-        ctx.lineTo(x, lowY);
-        ctx.stroke();
-
-        // Body
-        const bodyTop = Math.min(openY, closeY);
-        const bodyHeight = Math.max(1, Math.abs(openY - closeY));
-
-        ctx.fillStyle = color;
-        ctx.fillRect(x - candleWidth / 2, bodyTop, candleWidth, bodyHeight);
-      });
-
-      // Draw prediction line
-      if (predictionData && predictionData.prediction) {
-        const lastIdx = chartData.length - 1;
-        const lastX = toX(lastIdx);
-        const lastClose = chartData[lastIdx].close;
-        const predictedPrice = predictionData.prediction.predictedPrice;
-        const predictedY = toY(predictedPrice);
-        const direction = predictionData.prediction.direction;
-        const color = direction === 'RISE' ? '#1ED760' : (direction === 'FALL' ? '#FF4D6A' : '#FF6B00');
-
-        // Projected trend line
-        const futureDays = 10;
-        const futureX = lastX + futureDays * xScale;
-        const slope = predictionData.prediction.slope || 0;
-        const futurePrice = lastClose + slope * futureDays;
-        const futureY = toY(futurePrice);
-
-        ctx.beginPath();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
-        ctx.setLineDash([8, 4]);
-        ctx.moveTo(lastX, toY(lastClose));
-        ctx.lineTo(futureX, futureY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Current price dot
-        ctx.beginPath();
-        ctx.fillStyle = color;
-        ctx.arc(lastX, toY(lastClose), 5, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Predicted price dot
-        ctx.beginPath();
-        ctx.fillStyle = color;
-        ctx.arc(futureX, futureY, 6, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Labels
-        ctx.fillStyle = color;
-        ctx.font = 'bold 11px system-ui';
-        ctx.textAlign = 'left';
-        ctx.fillText(formatPriceCompact(lastClose), lastX + 8, toY(lastClose) - 10);
-        ctx.fillText('Predicted: ' + formatPriceCompact(predictedPrice), futureX + 8, futureY + 4);
-        ctx.font = '10px system-ui';
-        ctx.fillStyle = 'var(--text-muted)';
-        ctx.fillText('Confidence: ' + predictionData.prediction.confidence + '%', futureX + 8, futureY + 18);
-      }
-
-      // Hover interaction
-      chartCanvas.onmousemove = (e) => handleChartHover(e, toX, toY, xScale, chartData, padding, width, height);
-      chartCanvas.onmouseleave = () => drawChart();
-    }
-
-    function handleChartHover(e, toX, toY, xScale, data, padding, width, height) {
-      const rect = chartCanvas.getBoundingClientRect();
-      const mouseX = (e.clientX - rect.left) * window.devicePixelRatio;
-      const idx = Math.round((mouseX - padding.left) / xScale);
-
-      if (idx < 0 || idx >= data.length) {
-        drawChart();
-        return;
-      }
-
-      drawChart();
-
-      const d = data[idx];
-      const x = toX(idx);
-      const color = d.close >= d.open ? '#1ED760' : '#FF4D6A';
-
-      // Highlight candle
-      ctx.beginPath();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.moveTo(x, toY(d.high));
-      ctx.lineTo(x, toY(d.low));
-      ctx.stroke();
-
-      // Tooltip
-      const tooltipX = Math.min(x, width - 180);
-      const tooltipY = padding.top;
-      ctx.fillStyle = 'rgba(13, 17, 24, 0.95)';
-      ctx.fillRect(tooltipX, tooltipY, 170, 80);
-
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(tooltipX, tooltipY, 170, 80);
-
-      ctx.fillStyle = 'var(--text)';
-      ctx.font = 'bold 12px system-ui';
-      ctx.fillText(d.date, tooltipX + 10, tooltipY + 18);
-
-      ctx.fillStyle = 'var(--text-muted)';
-      ctx.font = '11px system-ui';
-      ctx.fillText('O: ' + formatPriceCompact(d.open), tooltipX + 10, tooltipY + 36);
-      ctx.fillText('H: ' + formatPriceCompact(d.high), tooltipX + 10, tooltipY + 52);
-      ctx.fillText('L: ' + formatPriceCompact(d.low), tooltipX + 90, tooltipY + 52);
-      ctx.fillText('C: ' + formatPriceCompact(d.close), tooltipX + 10, tooltipY + 68);
-      ctx.fillText('V: ' + d.volume.toLocaleString(), tooltipX + 90, tooltipY + 68);
-    }
-
-    // Download as Word document
-    downloadBtn.addEventListener('click', () => {
-      if (!chartData.length) return;
-
-      const pred = predictionData.prediction;
-      const budget = predictionData.budgetInfo;
-      const ind = pred.indicators || {};
-
-      // Build Word document XML
-      const rows = chartData.map(d =>
-        `<w:tr><w:tc><w:t>${d.date}</w:t></w:tc><w:tc><w:t>${d.open.toFixed(2)}</w:t></w:tc><w:tc><w:t>${d.high.toFixed(2)}</w:t></w:tc><w:tc><w:t>${d.low.toFixed(2)}</w:t></w:tc><w:tc><w:t>${d.close.toFixed(2)}</w:t></w:tc><w:tc><w:t>${d.volume.toLocaleString()}</w:t></w:tc></w:tr>`
-      ).join('');
-
-      const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:body>
-    <w:p><w:r><w:t xml:space="preserve">Stock Analysis Report</w:t></w:r></w:p>
-    <w:p><w:r><w:t>${currentSymbol}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Type: ${predictionData.type}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Source: ${predictionData.source}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Verdict: ${budget.verdict}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Reason: ${budget.verdictReason}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Current Price: ₹${budget.currentPrice.toFixed(2)}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Predicted Price: ₹${budget.predictedPrice.toFixed(2)}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Expected Return: ${pred.expectedReturn.toFixed(2)}%</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Confidence: ${pred.confidence}%</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Direction: ${pred.direction}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>RSI: ${ind.rsi || '-'}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>MA5: ${ind.ma5 ? ind.ma5.toFixed(2) : '-'}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>MA10: ${ind.ma10 ? ind.ma10.toFixed(2) : '-'}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>MA20: ${ind.ma20 ? ind.ma20.toFixed(2) : '-'}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>ROC: ${ind.roc10 ? ind.roc10.toFixed(2) + '%' : '-'}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>BB Position: ${ind.bbPosition !== undefined ? ind.bbPosition + '%' : '-'}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Signal Strength: ${ind.weightedSignal !== undefined ? ind.weightedSignal.toFixed(4) : '-'}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Last Updated: ${predictionData.lastUpdated || '-'}</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Historical Data (Last ${chartData.length} days):</w:t></w:r></w:p>
-    <w:tbl>
-      <w:tblPr><w:tblW w:type="dxa" w:value="9000"/><w:tblBorders><w:top w:val="single" w:sz="4"/><w:left w:val="single" w:sz="4"/><w:bottom w:val="single" w:sz="4"/><w:right w:val="single" w:sz="4"/><w:insideH w:val="single" w:sz="4"/><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr>
-      <w:tr><w:tc><w:t>Date</w:t></w:tc><w:tc><w:t>Open</w:t></w:tc><w:tc><w:t>High</w:t></w:tc><w:tc><w:t>Low</w:t></w:tc><w:tc><w:t>Close</w:t></w:tc><w:tc><w:t>Volume</w:t></w:tc></w:tr>
-      ${rows}
-    </w:tbl>
-  </w:body>
-</w:document>`;
-
-      const blob = new Blob([docXml], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = currentSymbol + '_analysis.docx';
-      a.click();
-      URL.revokeObjectURL(url);
-
-      showToast('Downloaded ' + currentSymbol + '_analysis.docx');
-    });
-
-    // Budget calculator
-    calcBtn.addEventListener('click', () => {
-      const amount = parseFloat(investAmountEl.value);
-      if (!amount || amount <= 0) {
-        showToast('Please enter a valid amount');
-        return;
-      }
-
-      const budget = predictionData.budgetInfo;
-      const shares = amount / budget.currentPrice;
-      const futureValue = shares * budget.predictedPrice;
-      const profit = futureValue - amount;
-
-      resultSharesEl.textContent = shares.toFixed(4);
-      resultFutureEl.textContent = '₹' + futureValue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      resultProfitEl.textContent = '₹' + profit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      resultProfitEl.className = 'budget-item-value ' + (profit >= 0 ? 'profit' : 'loss');
-
-      budgetResultEl.style.display = 'flex';
-    });
-
-    investAmountEl.addEventListener('input', () => {
-      budgetResultEl.style.display = 'none';
-    });
-
-    // Clear results
-    function clearResults() {
-      resultContent.style.display = 'none';
-      emptyState.style.display = 'flex';
-      chartData = [];
-      predictionData = null;
-      isIndianStock = false;
-      const dpr = window.devicePixelRatio || 1;
-      const rect = chartCanvas.getBoundingClientRect();
-      chartCanvas.width = Math.floor(rect.width * dpr);
-      chartCanvas.height = Math.floor(rect.height * dpr);
-      ctx = chartCanvas.getContext('2d');
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.scale(dpr, dpr);
-      drawChart();
-    }
-
-    document.getElementById('resetBtn').addEventListener('click', clearResults);
-
-    // Panel expand/collapse toggle
-    const bottomPanel = document.getElementById('bottomPanel');
-    const panelToggle = document.getElementById('panelToggle');
-    function expandPanel() {
-      bottomPanel.classList.add('expanded');
-      panelToggle.textContent = '▲';
-    }
-    function collapsePanel() {
-      bottomPanel.classList.remove('expanded');
-      panelToggle.textContent = '▼';
-    }
-    document.querySelector('.panel-header').addEventListener('click', () => {
-      if (bottomPanel.classList.contains('expanded')) collapsePanel();
-      else expandPanel();
-    });
-
-    // Show toast
-    function showToast(message) {
-      toast.textContent = message;
-      toast.style.display = 'block';
-      setTimeout(() => { toast.style.display = 'none'; }, 3000);
-    }
-
-    // Initial draw
+  }
+  return out;
+}
+
+function chartModel() {
+  if (view === 'daily') {
+    if (!analysis) return null;
+    return {
+      currency: 'INR',
+      candles: analysis.chartData.map(d => ({ ...d, label: new Date(d.date).toLocaleDateString([], { day: 'numeric', month: 'short' }) })),
+      range: [analysis.low, analysis.high]
+    };
+  }
+  if (!liveQuote) return null;
+  return {
+    currency: liveQuote.currency,
+    prev: liveQuote.pc,
+    candles: toCandles(liveQuote.intraday).map(c => ({ ...c, label: new Date(c.t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }))
+  };
+}
+
+function drawChart() {
+  const canvas = $('chart'), dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext('2d');
+  g.scale(dpr, dpr);
+  g.font = '11px "Segoe UI", system-ui, sans-serif';
+  const css = getComputedStyle(document.documentElement);
+  const [up, down, muted, line, accent, ink] = ['up', 'down', 'muted', 'line', 'accent', 'ink'].map(n => css.getPropertyValue(`--${n}`).trim());
+  const model = chartModel();
+  $('readout').textContent = '';
+  if (!model?.candles.length) {
+    g.fillStyle = muted; g.textAlign = 'center';
+    g.fillText(view === 'daily' ? 'Loading daily history…' : 'No intraday trades to chart yet.', W / 2, H / 2);
+    return;
+  }
+  const { candles, prev, range, currency } = model;
+  const extra = [prev, ...(range || [])].filter(Number.isFinite);
+  let min = Math.min(...extra, ...candles.map(c => c.low)), max = Math.max(...extra, ...candles.map(c => c.high));
+  const pad = (max - min || 1) * 0.08; min -= pad; max += pad;
+  const right = 66, plotW = W - right, priceH = H - 84, volTop = H - 72, volH = 50;
+  const slots = Math.max(candles.length + (range ? 6 : 0), 40), slot = plotW / slots;
+  const x = i => i * slot + slot / 2, y = v => 6 + (max - v) / (max - min) * priceH;
+  const dashed = (x1, y1, x2, y2, color) => { g.strokeStyle = color; g.setLineDash([5, 5]); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.setLineDash([]); };
+  const tag = (value, color, text) => {
+    g.fillStyle = color; g.fillRect(plotW + 2, y(value) - 9, right - 2, 18);
+    g.fillStyle = '#0a0a0a'; g.textAlign = 'left'; g.fillText(text, plotW + 6, y(value) + 4);
+  };
+  const num = v => v.toLocaleString('en-IN', { maximumFractionDigits: v < 10 ? 4 : v < 10000 ? 2 : 0 });
+
+  for (let i = 0; i <= 4; i++) {
+    const v = min + (max - min) * i / 4;
+    g.strokeStyle = line; g.globalAlpha = 0.6; g.beginPath(); g.moveTo(0, y(v)); g.lineTo(plotW, y(v)); g.stroke(); g.globalAlpha = 1;
+    g.fillStyle = muted; g.textAlign = 'left'; g.fillText(num(v), plotW + 6, y(v) + 4);
+  }
+  const maxVol = Math.max(1, ...candles.map(c => c.volume));
+  candles.forEach((c, i) => {
+    const color = c.close >= c.open ? up : down, w = Math.max(1, slot * 0.68);
+    g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x(i), y(c.high)); g.lineTo(x(i), y(c.low)); g.stroke();
+    g.fillRect(x(i) - w / 2, y(Math.max(c.open, c.close)), w, Math.max(1, Math.abs(y(c.open) - y(c.close))));
+    g.globalAlpha = 0.3; g.fillRect(x(i) - w / 2, volTop + volH * (1 - c.volume / maxVol), w, volH * c.volume / maxVol); g.globalAlpha = 1;
+  });
+  g.fillStyle = muted;
+  const step = Math.max(1, Math.ceil(80 / slot));
+  g.textAlign = 'left';
+  for (let i = 0; i < candles.length; i += step) if (x(i) < plotW - 40) g.fillText(candles[i].label, x(i) - slot / 2, H - 6);
+
+  const last = candles.at(-1);
+  if (Number.isFinite(prev)) dashed(0, y(prev), plotW, y(prev), muted);
+  if (range) {
+    // shaded cone: the range the price landed in about 8 times in 10
+    const from = x(candles.length - 1), to = x(candles.length + 4);
+    g.fillStyle = accent; g.globalAlpha = 0.18;
+    g.beginPath(); g.moveTo(from, y(last.close)); g.lineTo(to, y(range[1])); g.lineTo(to, y(range[0])); g.closePath(); g.fill();
+    g.globalAlpha = 1;
+    range.forEach(v => { dashed(from, y(last.close), to, y(v), accent); tag(v, accent, num(v)); });
+  } else {
+    tag(last.close, last.close >= last.open ? up : down, num(last.close));
+  }
+
+  const i = hover === null ? -1 : Math.floor(hover.x / slot);
+  const c = candles[i] || last;
+  if (candles[i]) {
+    dashed(x(i), 0, x(i), H - 20, ink);
+    dashed(0, hover.y, plotW, hover.y, ink);
+  }
+  $('readout').textContent = `${c.label}   O ${num(c.open)}  H ${num(c.high)}  L ${num(c.low)}  C ${num(c.close)}  ${currency}`;
+}
+
+$('chart').onpointermove = e => { hover = { x: e.offsetX, y: e.offsetY }; drawChart(); };
+$('chart').onpointerleave = () => { hover = null; drawChart(); };
+addEventListener('resize', drawChart);
+for (const tab of document.querySelectorAll('[data-view]')) {
+  tab.onclick = () => {
+    view = tab.dataset.view; hover = null;
+    document.querySelectorAll('[data-view]').forEach(t => t.setAttribute('aria-pressed', t === tab));
     drawChart();
-    emptyState.style.display = 'flex';
-  </script>
+  };
+}
+
+function showQuote(q) {
+  $('name').textContent = q.name;
+  $('meta').textContent = `${q.symbol} · ${q.exchange}`;
+  $('price').textContent = money(q.c, q.currency);
+  $('price').className = lastPrice === null || q.c === lastPrice ? '' : tone(q.c - lastPrice);
+  lastPrice = q.c;
+  setTimeout(() => { $('price').className = ''; }, 800);
+  $('change').textContent = `${signed(q.d)} (${signed(q.dp)}%)`;
+  $('change').className = `pill ${tone(q.d)}`;
+  $('low').textContent = money(q.l, q.currency);
+  $('high').textContent = money(q.h, q.currency);
+  $('marker').style.left = `${Math.min(100, Math.max(0, ((q.c - q.l) / (q.h - q.l || 1)) * 100))}%`;
+  $('market').textContent = q.marketState === 'OPEN' ? 'Market open' : 'Market closed';
+  $('stats').replaceChildren(
+    stat('Open', money(q.o, q.currency)), stat('High', money(q.h, q.currency)),
+    stat('Low', money(q.l, q.currency)), stat('Previous close', money(q.pc, q.currency)),
+    stat('Volume', q.v == null ? '–' : q.v.toLocaleString('en-IN')),
+    stat('Last trade', new Date(q.t * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })));
+  liveQuote = q;
+  drawChart();
+}
+
+// Poll with setTimeout so requests never pile up; slow down when closed or failing
+async function pollQuote() {
+  clearTimeout(quoteTimer);
+  const symbol = selected;
+  try {
+    const { data } = await api(`/api/quote?symbol=${encodeURIComponent(symbol)}`);
+    if (symbol !== selected) return;
+    if (failures && !analysis) loadAnalysis();
+    failures = 0;
+    marketOpen = data.marketState === 'OPEN';
+    showQuote(data);
+    $('status').textContent = `Updated ${new Date().toLocaleTimeString()} · every ${marketOpen ? 5 : 60}s`;
+    $('status').className = '';
+    $('dot').className = marketOpen ? 'on' : '';
+  } catch (e) {
+    if (symbol !== selected) return;
+    failures++;
+    $('status').textContent = `${e.message}. ${lastPrice === null ? 'Retrying.' : 'Showing the last price received.'}`;
+    $('status').className = 'error';
+    $('dot').className = 'off';
+    if (lastPrice === null) $('name').textContent = symbol;
+  }
+  const wait = failures ? Math.min(60000, 5000 * 2 ** (failures - 1)) : marketOpen ? 5000 : 60000;
+  if (!document.hidden) quoteTimer = setTimeout(pollQuote, wait);
+}
+
+function spark(points, color) {
+  const box = el('span');
+  if (points?.length > 1) {
+    const min = Math.min(...points), span = Math.max(...points) - min || 1;
+    const line = points.map((v, i) => `${(i / (points.length - 1)) * 62},${24 - ((v - min) / span) * 22}`).join(' ');
+    box.innerHTML = `<svg viewBox="0 0 62 26" aria-hidden="true"><polyline points="${line}" fill="none" stroke="var(--${color})" stroke-width="1.6"/></svg>`;
+  }
+  return box;
+}
+function renderWatchlist() {
+  $('watchlist').replaceChildren(...(watchlist.length ? watchlist.map(s => {
+    const q = quotes[s];
+    const row = el('button', { className: 'row', onclick: () => select(s) },
+      el('span', {}, el('strong', { textContent: s.replace(/\.(NS|BO)$/, '') }),
+        el('small', { textContent: s.endsWith('.NS') ? 'NSE' : s.endsWith('.BO') ? 'BSE' : '' })),
+      spark(q?.spark, q?.d >= 0 ? 'up' : 'down'),
+      q && !q.error
+        ? el('span', {}, money(q.c, q.currency), el('small', { className: tone(q.d), textContent: `${signed(q.dp)}%` }))
+        : el('span', { className: 'note', textContent: q?.error ? 'Unavailable' : '…' }));
+    row.setAttribute('aria-current', s === selected);
+    return row;
+  }) : [el('p', { className: 'note', textContent: 'Search a symbol and add it here.' })]));
+  $('watch').textContent = watchlist.includes(selected) ? 'Remove from watchlist' : 'Add to watchlist';
+}
+
+async function pollWatchlist() {
+  clearTimeout(listTimer);
+  if (watchlist.length) {
+    try {
+      const { data } = await api(`/api/quotes?symbols=${encodeURIComponent(watchlist.join(','))}`);
+      // keep the previous price if one refresh fails
+      for (const q of data) if (!q.error || !quotes[q.requested]) quotes[q.requested] = q;
+      renderWatchlist();
+    } catch { /* the status line already reports connection problems */ }
+  }
+  if (!document.hidden) listTimer = setTimeout(pollWatchlist, 20000);
+}
+
+function showReturns() {
+  if (!analysis) return;
+  const amount = Math.max(0, Number($('amount').value) || 0);
+  const value = price => amount * (price / analysis.currentPrice);
+  $('returns').textContent = `In 5 trading days, ${money(amount)} would likely be worth between ${money(value(analysis.low))} and ${money(value(analysis.high))}, before fees and tax.`;
+}
+
+async function loadAnalysis() {
+  const symbol = selected;
+  analysis = null;
+  $('analysis').hidden = true;
+  $('outlook').hidden = false;
+  $('outlook').textContent = 'Loading analysis…';
+  try {
+    const data = await api(`/api/predict?symbol=${encodeURIComponent(symbol)}`);
+    if (symbol !== selected) return;
+    analysis = data;
+    $('verdict').textContent = data.verdict;
+    $('verdict').className = data.verdict === 'LIKELY UP' ? 'up' : data.verdict === 'LIKELY DOWN' ? 'down' : '';
+    $('reason').textContent = data.verdictReason;
+    // needle stays in the middle unless the model passed its test
+    const angle = data.reliable ? (data.probabilityUp - 0.5) * 560 : 0;
+    $('needle').style.transform = `rotate(${Math.max(-85, Math.min(85, angle))}deg)`;
+    const t = data.backtest;
+    $('indicators').replaceChildren(
+      stat('Likely range, 5 days', `${money(data.low)} – ${money(data.high)}`),
+      stat('Range was right', t ? `${t.rangeHitRate}% of the time` : 'Not tested'),
+      stat('Direction accuracy', t ? `${t.accuracy}%` : 'Not tested'),
+      stat('Simple guessing', t ? `${t.baseline}%` : '–'),
+      stat('Days tested', t ? t.tested.toLocaleString('en-IN') : '0'),
+      stat('RSI (14)', data.rsi),
+      stat('20-day average', money(data.ma20)));
+    $('analysis').hidden = false;
+    $('outlook').hidden = true;
+    showReturns();
+    drawChart();
+  } catch (e) {
+    if (symbol === selected) $('outlook').textContent = `Analysis unavailable: ${e.message}`;
+  }
+}
+
+function select(symbol) {
+  selected = symbol;
+  store.set('selected', symbol);
+  lastPrice = null; failures = 0; liveQuote = null; analysis = null; hover = null;
+  $('name').textContent = 'Loading…';
+  for (const id of ['meta', 'change', 'market', 'stats', 'low', 'high']) $(id).textContent = '';
+  $('change').className = '';
+  drawChart();
+  $('price').textContent = '–';
+  renderWatchlist();
+  pollQuote();
+  loadAnalysis();
+}
+
+$('watch').onclick = () => {
+  watchlist = watchlist.includes(selected) ? watchlist.filter(s => s !== selected) : [...watchlist, selected].slice(-25);
+  store.set('watchlist', watchlist);
+  renderWatchlist();
+  pollWatchlist();
+};
+$('amount').oninput = showReturns;
+$('download').onclick = () => {
+  const rows = analysis.chartData.map(d => [d.date, d.open.toFixed(2), d.high.toFixed(2), d.low.toFixed(2), d.close.toFixed(2), d.volume].join(','));
+  const url = URL.createObjectURL(new Blob([['Date,Open (INR),High (INR),Low (INR),Close (INR),Volume', ...rows].join('\n')], { type: 'text/csv' }));
+  el('a', { href: url, download: `${analysis.symbol}.csv` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+let searchTimer;
+function pick(symbol) { $('q').value = ''; $('results').hidden = true; select(symbol); }
+$('q').oninput = () => {
+  clearTimeout(searchTimer);
+  const q = $('q').value.trim();
+  if (!q) { $('results').hidden = true; return; }
+  searchTimer = setTimeout(async () => {
+    let items;
+    try {
+      const { results } = await api(`/api/search?q=${encodeURIComponent(q)}`);
+      items = results.map(r => el('button', { onclick: () => pick(r.symbol) },
+        el('strong', { textContent: r.symbol }), el('small', { textContent: `${r.description} · ${r.exchange}` })));
+    } catch (e) {
+      items = [el('button', { textContent: `Search failed: ${e.message}` })];
+    }
+    if (q !== $('q').value.trim()) return;
+    $('results').replaceChildren(...(items.length ? items : [el('button', { textContent: 'No matches. Press Enter to try it as a symbol.' })]));
+    $('results').hidden = false;
+  }, 300);
+};
+$('q').onkeydown = e => {
+  if (e.key === 'Enter' && $('q').value.trim()) { clearTimeout(searchTimer); pick($('q').value.trim().toUpperCase()); }
+  if (e.key === 'Escape') $('results').hidden = true;
+};
+document.addEventListener('click', e => { if (!e.target.closest('.search')) $('results').hidden = true; });
+document.addEventListener('keydown', e => { if (e.key === '/' && e.target.tagName !== 'INPUT') { e.preventDefault(); $('q').focus(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { clearTimeout(quoteTimer); clearTimeout(listTimer); }
+  else { pollQuote(); pollWatchlist(); }
+});
+
+select(selected);
+pollWatchlist();
+</script>
 </body>
 </html>

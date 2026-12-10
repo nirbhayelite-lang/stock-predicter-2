@@ -2,23 +2,20 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { getQuote, getSeries, rateToInr, search } from './market.js';
+import { analyse } from './model.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const PORT = 3008;
+const PORT = process.env.PORT || 3008;
 
-// API Keys
+// API Keys (only used by /api/overview and /api/crypto/symbols)
 const ALPHA_VANTAGE_API_KEY = 'FBQVVDIO3U6ZFJ8S';
 const ALPHA_VANTAGE_BASE = 'https://www.alphavantage.co/query';
 const FINNHUB_API_KEY = 'dc5cfehr01qochf1bfegdc5cfehr01qochf1bff0';
 const FINNHUB_BASE = 'https://finnhub.io/api/v1';
-const TWELVE_DATA_API_KEY = '982f67597a204b0db4f277ef81480d43';
-const TWELVE_DATA_BASE = 'https://api.twelvedata.com';
-
-// USD to INR conversion rate (approximate, can be made dynamic)
-const USD_TO_INR = 83.5;
 
 // Symbol normalization for common Indian stocks (maps to yfinance/Alpha Vantage formats)
 const SYMBOL_MAP = {
@@ -338,26 +335,6 @@ const SYMBOL_MAP = {
   'BADLAPUR': 'BADLAPUR.NS',
 };
 
-// Normalize symbol for API calls
-function normalizeSymbol(symbol) {
-  const upper = symbol.toUpperCase().trim();
-  // Already has .NS or .BO or .BSE or is crypto
-  if (upper.includes('.') || upper.includes(':')) return upper;
-  // Check mapping
-  if (SYMBOL_MAP[upper]) return SYMBOL_MAP[upper];
-  // Default to NSE format for Indian symbols
-  return upper + '.NS';
-}
-
-// Also provide BSE variant
-function getBseSymbol(symbol) {
-  const normalized = normalizeSymbol(symbol);
-  if (normalized.endsWith('.NS')) {
-    return normalized.replace('.NS', '.BO');
-  }
-  return normalized;
-}
-
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
@@ -367,271 +344,56 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
-// Unified search - tries Alpha Vantage first, falls back to Finnhub
-app.get('/api/search', async (req, res) => {
-  const { q } = req.query;
-  if (!q) {
-    return res.status(400).json({ error: 'Query parameter q is required' });
-  }
+// Express 4 does not catch async errors by itself
+const route = fn => (req, res) => fn(req, res).catch(e => {
+  console.error(`${req.originalUrl}: ${e.message}`);
+  res.status(e.status || 502).json({ error: e.status ? e.message : 'Could not reach the price provider' });
+});
+const need = (req, name) => {
+  const value = String(req.query[name] || '').trim();
+  if (!value) throw Object.assign(new Error(`Query parameter ${name} is required`), { status: 400 });
+  return value;
+};
 
-  let results = null;
-  let source = 'none';
+app.get('/api/search', route(async (req, res) => {
+  const results = await search(need(req, 'q'));
+  res.json({ source: 'yahoo', results });
+}));
 
-  // Try Alpha Vantage first
-  try {
-    const avUrl = `${ALPHA_VANTAGE_BASE}?function=SYMBOL_SEARCH&keywords=${encodeURIComponent(q)}&apikey=${ALPHA_VANTAGE_API_KEY}`;
-    const avResponse = await fetch(avUrl);
-    const avData = await avResponse.json();
+// Live price
+app.get('/api/quote', route(async (req, res) => {
+  const data = await getQuote(need(req, 'symbol'), SYMBOL_MAP);
+  res.set('Cache-Control', 'no-store').json({ source: 'yahoo', data });
+}));
 
-    if (avData.bestMatches && avData.bestMatches.length > 0) {
-      results = avData.bestMatches.map(match => ({
-        ...match,
-        symbol: match.symbol || match.displaySymbol || '',
-        exchange: match.symbol ? (match.symbol.includes('.BSE') ? 'BSE' : match.symbol.includes('.NS') ? 'NSE' : 'Other') : 'Other'
-      }));
-      source = 'alphavantage';
-    }
-  } catch (e) {
-    // Continue to Finnhub
-  }
-
-  // Fallback to Finnhub
-  if (!results) {
+// Live prices for a watchlist: /api/quotes?symbols=TCS,INFY
+app.get('/api/quotes', route(async (req, res) => {
+  const symbols = need(req, 'symbols').split(',').slice(0, 25);
+  const data = await Promise.all(symbols.map(async requested => {
     try {
-      const fhUrl = `${FINNHUB_BASE}/search?q=${encodeURIComponent(q)}&token=${FINNHUB_API_KEY}`;
-      const fhResponse = await fetch(fhUrl);
-      const fhData = await fhResponse.json();
-
-      if (fhData.result && fhData.result.length > 0) {
-        results = fhData.result.map(match => ({
-          ...match,
-          exchange: match.symbol ? (match.symbol.includes('.BSE') || match.symbol.includes('.BO') ? 'BSE' : match.symbol.includes('.NS') ? 'NSE' : 'Other') : 'Other'
-        }));
-        source = 'finnhub';
-
-        // Add BSE variants for NSE symbols (auto-generate .BO from .NS)
-        const withBse = [];
-        for (const match of results) {
-          withBse.push(match);
-          if (match.exchange === 'NSE' && match.symbol.endsWith('.NS')) {
-            const bseSymbol = match.symbol.replace('.NS', '.BO');
-            withBse.push({
-              ...match,
-              symbol: bseSymbol,
-              displaySymbol: bseSymbol,
-              exchange: 'BSE'
-            });
-          }
-        }
-        results = withBse;
-      }
+      const { intraday, ...quote } = await getQuote(requested, SYMBOL_MAP);
+      const step = Math.max(1, Math.ceil(intraday.length / 40));
+      const spark = intraday.filter((_, i) => i % step === 0).map(b => b.close);
+      return { requested, ...quote, spark };
     } catch (e) {
-      // Continue to crypto static
+      return { requested, error: e.message };
     }
-  }
+  }));
+  res.set('Cache-Control', 'no-store').json({ data });
+}));
 
-  // Fallback for crypto symbols - search common cryptos
-  if (!results || results.length === 0) {
-    const cryptoSymbols = [
-      { symbol: 'BTC/USD', displaySymbol: 'BTC/USD', description: 'Bitcoin / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'ETH/USD', displaySymbol: 'ETH/USD', description: 'Ethereum / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'BNB/USD', displaySymbol: 'BNB/USD', description: 'Binance Coin / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'SOL/USD', displaySymbol: 'SOL/USD', description: 'Solana / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'XRP/USD', displaySymbol: 'XRP/USD', description: 'Ripple / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'ADA/USD', displaySymbol: 'ADA/USD', description: 'Cardano / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'DOGE/USD', displaySymbol: 'DOGE/USD', description: 'Dogecoin / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'MATIC/USD', displaySymbol: 'MATIC/USD', description: 'Polygon / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'DOT/USD', displaySymbol: 'DOT/USD', description: 'Polkadot / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'AVAX/USD', displaySymbol: 'AVAX/USD', description: 'Avalanche / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'LINK/USD', displaySymbol: 'LINK/USD', description: 'Chainlink / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'UNI/USD', displaySymbol: 'UNI/USD', description: 'Uniswap / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'LTC/USD', displaySymbol: 'LTC/USD', description: 'Litecoin / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'BCH/USD', displaySymbol: 'BCH/USD', description: 'Bitcoin Cash / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'ATOM/USD', displaySymbol: 'ATOM/USD', description: 'Cosmos / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'ETC/USD', displaySymbol: 'ETC/USD', description: 'Ethereum Classic / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'FIL/USD', displaySymbol: 'FIL/USD', description: 'Filecoin / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'NEAR/USD', displaySymbol: 'NEAR/USD', description: 'NEAR Protocol / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'ALGO/USD', displaySymbol: 'ALGO/USD', description: 'Algorand / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-      { symbol: 'ICP/USD', displaySymbol: 'ICP/USD', description: 'Internet Computer / US Dollar', type: 'Crypto', exchange: 'CRYPTO' },
-    ];
+app.get('/api/daily', route(async (req, res) => {
+  const { series } = await getSeries(need(req, 'symbol'), SYMBOL_MAP, { range: '3mo' });
+  res.json({ source: 'yahoo', data: { 'Time Series (Daily)': series } });
+}));
 
-    const filtered = cryptoSymbols.filter(c =>
-      c.symbol.toLowerCase().includes(q.toLowerCase()) ||
-      c.description.toLowerCase().includes(q.toLowerCase())
-    );
-
-    if (filtered.length > 0) {
-      results = filtered;
-      source = 'crypto-static';
-    }
-  }
-
-  if (results && results.length > 0) {
-    return res.json({ source, results });
-  }
-
-  res.json({ source: 'none', results: [] });
-});
-
-// Get daily time series data - tries Twelve Data first (best for Indian), then Alpha Vantage, then Finnhub
-app.get('/api/daily', async (req, res) => {
-  const { symbol } = req.query;
-  if (!symbol) {
-    return res.status(400).json({ error: 'Symbol parameter is required' });
-  }
-
-  // Try Twelve Data first (best for Indian stocks, 800/day free)
-  try {
-    const url = `${TWELVE_DATA_BASE}/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&outputsize=60&apikey=${TWELVE_DATA_API_KEY}`;
-    const response = await fetch(url);
-    const data = await response.json();
-    
-    if (data.values && data.values.length > 0) {
-      const timeSeries = {};
-      data.values.forEach(v => {
-        timeSeries[v.datetime] = {
-          '1. open': v.open,
-          '2. high': v.high,
-          '3. low': v.low,
-          '4. close': v.close,
-          '5. volume': v.volume
-        };
-      });
-      return res.json({ source: 'twelvedata', data: { 'Time Series (Daily)': timeSeries } });
-    }
-  } catch (e) {
-    // Continue to Alpha Vantage
-  }
-
-  // Try Alpha Vantage
-  try {
-    const url = `${ALPHA_VANTAGE_BASE}?function=TIME_SERIES_DAILY&symbol=${encodeURIComponent(symbol)}&outputsize=compact&apikey=${ALPHA_VANTAGE_API_KEY}`;
-    const response = await fetch(url);
-    const data = await response.json();
-    
-    if (!data['Error Message'] && !data['Note'] && !data['Information'] && data['Time Series (Daily)']) {
-      return res.json({ source: 'alphavantage', data });
-    }
-  } catch (e) {
-    // Continue to Finnhub
-  }
-
-  // Fallback to Finnhub
-  try {
-    const to = Math.floor(Date.now() / 1000);
-    const from = to - 30 * 24 * 60 * 60; // 30 days ago
-    const url = `${FINNHUB_BASE}/stock/candle?symbol=${encodeURIComponent(symbol)}&resolution=D&from=${from}&to=${to}&token=${FINNHUB_API_KEY}`;
-    const response = await fetch(url);
-    const data = await response.json();
-    
-    if (data.s === 'ok') {
-      const timeSeries = {};
-      data.t.forEach((timestamp, i) => {
-        const date = new Date(timestamp * 1000).toISOString().split('T')[0];
-        timeSeries[date] = {
-          '1. open': data.o[i].toString(),
-          '2. high': data.h[i].toString(),
-          '3. low': data.l[i].toString(),
-          '4. close': data.c[i].toString(),
-          '5. volume': data.v[i].toString()
-        };
-      });
-      return res.json({ source: 'finnhub', data: { 'Time Series (Daily)': timeSeries } });
-    }
-  } catch (e) {
-    // Continue to yfinance
-  }
-  
-  // Final fallback to yfinance (works for all stocks)
-  try {
-    const url = `http://localhost:3009/api/yfinance/history?symbol=${encodeURIComponent(symbol)}&period=60d`;
-    const response = await fetch(url);
-    const data = await response.json();
-    
-    if (data.data && data.data['Time Series (Daily)']) {
-      return res.json({ source: 'yfinance', data: data.data });
-    }
-  } catch (e) {
-    // Continue to error
-  }
-
-  res.status(404).json({ error: 'Symbol not found or API limit exceeded' });
-});
-
-// Get intraday data
-app.get('/api/intraday', async (req, res) => {
-  const { symbol, interval = '5min' } = req.query;
-  if (!symbol) {
-    return res.status(400).json({ error: 'Symbol parameter is required' });
-  }
-
-  const resolutionMap = { '1min': '1', '5min': '5', '15min': '15', '30min': '30', '60min': '60' };
-  const resolution = resolutionMap[interval] || '5';
-
-  // Try Twelve Data
-  try {
-    const url = `${TWELVE_DATA_BASE}/time_series?symbol=${encodeURIComponent(symbol)}&interval=${interval}&outputsize=100&apikey=${TWELVE_DATA_API_KEY}`;
-    const response = await fetch(url);
-    const data = await response.json();
-    
-    if (data.values && data.values.length > 0) {
-      const timeSeries = {};
-      data.values.forEach(v => {
-        timeSeries[v.datetime] = {
-          '1. open': v.open,
-          '2. high': v.high,
-          '3. low': v.low,
-          '4. close': v.close,
-          '5. volume': v.volume
-        };
-      });
-      return res.json({ source: 'twelvedata', data: { [`Time Series (${interval})`]: timeSeries } });
-    }
-  } catch (e) {
-    // Continue to Alpha Vantage
-  }
-
-  // Try Alpha Vantage
-  try {
-    const url = `${ALPHA_VANTAGE_BASE}?function=TIME_SERIES_INTRADAY&symbol=${encodeURIComponent(symbol)}&interval=${interval}&outputsize=compact&apikey=${ALPHA_VANTAGE_API_KEY}`;
-    const response = await fetch(url);
-    const data = await response.json();
-    
-    if (!data['Error Message'] && !data['Note'] && !data['Information'] && data[`Time Series (${interval})`]) {
-      return res.json({ source: 'alphavantage', data });
-    }
-  } catch (e) {
-    // Continue to Finnhub
-  }
-
-  // Fallback to Finnhub
-  try {
-    const to = Math.floor(Date.now() / 1000);
-    const from = to - 7 * 24 * 60 * 60; // 7 days ago
-    const url = `${FINNHUB_BASE}/stock/candle?symbol=${encodeURIComponent(symbol)}&resolution=${resolution}&from=${from}&to=${to}&token=${FINNHUB_API_KEY}`;
-    const response = await fetch(url);
-    const data = await response.json();
-    
-    if (data.s === 'ok') {
-      const timeSeries = {};
-      data.t.forEach((timestamp, i) => {
-        const date = new Date(timestamp * 1000).toISOString();
-        timeSeries[date] = {
-          '1. open': data.o[i].toString(),
-          '2. high': data.h[i].toString(),
-          '3. low': data.l[i].toString(),
-          '4. close': data.c[i].toString(),
-          '5. volume': data.v[i].toString()
-        };
-      });
-      return res.json({ source: 'finnhub', data: { [`Time Series (${interval})`]: timeSeries } });
-    }
-  } catch (e) {
-    // Continue to error
-  }
-
-  res.status(404).json({ error: 'Symbol not found or API limit exceeded' });
-});
+app.get('/api/intraday', route(async (req, res) => {
+  const interval = ['1min', '5min', '15min', '30min', '60min'].includes(req.query.interval)
+    ? req.query.interval : '5min';
+  const { series } = await getSeries(need(req, 'symbol'), SYMBOL_MAP,
+    { range: '5d', interval: interval.replace('min', 'm') });
+  res.json({ source: 'yahoo', data: { [`Time Series (${interval})`]: series } });
+}));
 
 // Get company overview / profile
 app.get('/api/overview', async (req, res) => {
@@ -681,435 +443,50 @@ app.get('/api/crypto/symbols', async (req, res) => {
   }
 });
 
-app.get('/api/crypto/candles', async (req, res) => {
-  const { symbol, resolution = 'D', from, to } = req.query;
-  if (!symbol) {
-    return res.status(400).json({ error: 'Symbol parameter is required' });
+app.get('/api/crypto/candles', route(async (req, res) => {
+  const { series } = await getSeries(need(req, 'symbol'), SYMBOL_MAP);
+  res.json({ source: 'yahoo', data: { 'Time Series (Daily)': series } });
+}));
+
+// 5-day outlook for stocks and crypto
+app.get('/api/predict', route(async (req, res) => {
+  const symbol = need(req, 'symbol');
+  const { series, currency, unfinished } = await getSeries(symbol, SYMBOL_MAP, { range: '5y' });
+  const dates = Object.keys(series).sort().filter(d => d !== unfinished);
+
+  if (dates.length < 120) {
+    return res.status(404).json({ error: 'Not enough price history to analyse this symbol' });
   }
 
-  try {
-    const endTime = to ? parseInt(to) : Math.floor(Date.now() / 1000);
-    const startTime = from ? parseInt(from) : endTime - 90 * 24 * 60 * 60; // 90 days default
-    
-    const url = `${FINNHUB_BASE}/crypto/candle?symbol=${encodeURIComponent(symbol)}&resolution=${resolution}&from=${startTime}&to=${endTime}&token=${FINNHUB_API_KEY}`;
-    const response = await fetch(url);
-    const data = await response.json();
-    
-    if (data.s === 'ok') {
-      const timeSeries = {};
-      data.t.forEach((timestamp, i) => {
-        const date = new Date(timestamp * 1000).toISOString().split('T')[0];
-        timeSeries[date] = {
-          '1. open': data.o[i].toString(),
-          '2. high': data.h[i].toString(),
-          '3. low': data.l[i].toString(),
-          '4. close': data.c[i].toString(),
-          '5. volume': data.v[i].toString()
-        };
-      });
-      res.json({ source: 'finnhub', data: { 'Time Series (Daily)': timeSeries } });
-    } else {
-      res.status(404).json({ error: 'Crypto symbol not found' });
-    }
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch crypto data' });
-  }
-});
+  const closes = dates.map(d => Number(series[d]['4. close']));
+  const result = analyse(closes, dates.map(d => Number(series[d]['5. volume'])));
+  const fx = await rateToInr(currency, SYMBOL_MAP);
 
-// Advanced prediction using multiple technical indicators
-function predictTrendAdvanced(closes, highs, lows, volumes, daysAhead = 5) {
-  if (closes.length < 20) return { direction: 'FLAT', confidence: 0, expectedReturn: 0, predictedPrice: closes[closes.length - 1] };
-  
-  const n = closes.length;
-  const lastClose = closes[n - 1];
-  
-  // 1. Linear Regression (trend)
-  const x = Array.from({ length: n }, (_, i) => i);
-  const sumX = x.reduce((a, b) => a + b, 0);
-  const sumY = closes.reduce((a, b) => a + b, 0);
-  const sumXY = x.reduce((sum, xi, i) => sum + xi * closes[i], 0);
-  const sumX2 = x.reduce((sum, xi) => sum + xi * xi, 0);
-  const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
-  const intercept = (sumY - slope * sumX) / n;
-  const lrPredicted = intercept + slope * (n + daysAhead - 1);
-  const lrReturn = ((lrPredicted - lastClose) / lastClose) * 100;
-  
-  // 2. Moving Averages
-  const ma5 = closes.slice(-5).reduce((a, b) => a + b, 0) / 5;
-  const ma10 = closes.slice(-10).reduce((a, b) => a + b, 0) / 10;
-  const ma20 = closes.slice(-20).reduce((a, b) => a + b, 0) / 20;
-  const maSignal = (ma5 > ma10 && ma10 > ma20) ? 1 : (ma5 < ma10 && ma10 < ma20) ? -1 : 0;
-  
-  // 3. Momentum (rate of change)
-  const roc10 = ((closes[n - 1] - closes[n - 11]) / closes[n - 11]) * 100;
-  const roc5 = ((closes[n - 1] - closes[n - 6]) / closes[n - 6]) * 100;
-  
-  // 4. RSI (14-period)
-  let gains = 0, losses = 0;
-  for (let i = n - 14; i < n; i++) {
-    const change = closes[i] - closes[i - 1];
-    if (change > 0) gains += change;
-    else losses -= change;
-  }
-  const rs = losses === 0 ? 100 : gains / losses;
-  const rsi = 100 - (100 / (1 + rs));
-  const rsiSignal = rsi > 70 ? -1 : rsi < 30 ? 1 : 0;
-  
-  // 5. Bollinger Bands position
-  const ma20Slice = closes.slice(-20);
-  const std20 = Math.sqrt(ma20Slice.reduce((sum, v) => sum + Math.pow(v - ma20, 2), 0) / 20);
-  const upperBand = ma20 + 2 * std20;
-  const lowerBand = ma20 - 2 * std20;
-  const bbPosition = (lastClose - lowerBand) / (upperBand - lowerBand);
-  const bbSignal = bbPosition > 0.8 ? -1 : bbPosition < 0.2 ? 1 : 0;
-  
-  // 6. Volume trend
-  const avgVol = volumes.slice(-20).reduce((a, b) => a + b, 0) / 20;
-  const recentVol = volumes.slice(-5).reduce((a, b) => a + b, 0) / 5;
-  const volSignal = recentVol > avgVol * 1.2 ? 1 : recentVol < avgVol * 0.8 ? -1 : 0;
-  
-  // 7. Support/Resistance levels
-  const recentHighs = highs.slice(-20);
-  const recentLows = lows.slice(-20);
-  const resistance = Math.max(...recentHighs);
-  const support = Math.min(...recentLows);
-  const srPosition = (lastClose - support) / (resistance - support);
-  const srSignal = srPosition > 0.8 ? -1 : srPosition < 0.2 ? 1 : 0;
-  
-  // Weighted ensemble prediction
-  const weights = {
-    lr: 0.25,
-    ma: 0.20,
-    momentum: 0.15,
-    rsi: 0.15,
-    bb: 0.10,
-    volume: 0.10,
-    sr: 0.05
-  };
-  
-  const signals = {
-    lr: lrReturn > 2 ? 1 : lrReturn < -2 ? -1 : 0,
-    ma: maSignal,
-    momentum: roc10 > 5 ? 1 : roc10 < -5 ? -1 : 0,
-    rsi: rsiSignal,
-    bb: bbSignal,
-    volume: volSignal,
-    sr: srSignal
-  };
-  
-  const weightedSignal = Object.keys(weights).reduce((sum, key) => sum + weights[key] * signals[key], 0);
-  
-  // Expected return based on weighted signal and historical volatility
-  const returns = [];
-  for (let i = 1; i < n; i++) {
-    returns.push((closes[i] - closes[i - 1]) / closes[i - 1]);
-  }
-  const avgReturn = returns.reduce((a, b) => a + b, 0) / returns.length;
-  const volatility = Math.sqrt(returns.reduce((sum, r) => sum + Math.pow(r - avgReturn, 2), 0) / returns.length);
-  
-  const expectedDailyReturn = weightedSignal * volatility;
-  const expectedReturn = expectedDailyReturn * daysAhead * 100;
-  const predictedPrice = lastClose * (1 + expectedReturn / 100);
-  
-  // Confidence based on signal agreement
-  const signalValues = Object.values(signals);
-  const agreement = signalValues.filter(v => v === 1).length + signalValues.filter(v => v === -1).length;
-  const confidence = Math.round(Math.min(95, Math.max(10, Math.abs(weightedSignal) * 100 + (agreement / signalValues.length) * 30)));
-  
-  let direction = 'FLAT';
-  if (expectedReturn > 1.5) direction = 'RISE';
-  else if (expectedReturn < -1.5) direction = 'FALL';
-  
-  return {
-    direction,
-    confidence,
-    expectedReturn: Math.round(expectedReturn * 100) / 100,
-    predictedPrice: Math.round(predictedPrice * 100) / 100,
-    slope: Math.round(slope * 10000) / 10000,
-    indicators: {
-      rsi: Math.round(rsi),
-      ma5: Math.round(ma5 * 100) / 100,
-      ma10: Math.round(ma10 * 100) / 100,
-      ma20: Math.round(ma20 * 100) / 100,
-      roc10: Math.round(roc10 * 100) / 100,
-      bbPosition: Math.round(bbPosition * 100),
-      weightedSignal: Math.round(weightedSignal * 10000) / 10000
-    }
-  };
-}
-
-// Unified prediction endpoint - works for stocks and crypto
-app.get('/api/predict', async (req, res) => {
-  const { symbol, type = 'stock' } = req.query;
-  if (!symbol) {
-    return res.status(400).json({ error: 'Symbol parameter is required' });
-  }
-
-  // Normalize symbol for Indian stocks
-  const normalizedSymbol = type === 'stock' ? normalizeSymbol(symbol) : symbol;
-
-  let timeSeries = null;
-  let source = '';
-  let dates = [];
-
-  if (type === 'crypto') {
-    // Fetch crypto data from Twelve Data first (supports crypto)
-    try {
-      const url = `${TWELVE_DATA_BASE}/time_series?symbol=${encodeURIComponent(normalizedSymbol)}&interval=1day&outputsize=100&apikey=${TWELVE_DATA_API_KEY}`;
-      const response = await fetch(url);
-      const data = await response.json();
-      
-      if (data.values && data.values.length > 0) {
-        timeSeries = {};
-        data.values.forEach(v => {
-          timeSeries[v.datetime] = {
-            '1. open': v.open,
-            '2. high': v.high,
-            '3. low': v.low,
-            '4. close': v.close,
-            '5. volume': v.volume || '0'
-          };
-        });
-        source = 'twelvedata';
-        dates = Object.keys(timeSeries).sort();
-      }
-    } catch (e) {
-      // Continue to Finnhub
-    }
-    
-    // Fallback to Finnhub
-    if (!timeSeries) {
-      try {
-        const to = Math.floor(Date.now() / 1000);
-        const from = to - 90 * 24 * 60 * 60;
-        const url = `${FINNHUB_BASE}/crypto/candle?symbol=${encodeURIComponent(symbol)}&resolution=D&from=${from}&to=${to}&token=${FINNHUB_API_KEY}`;
-        const response = await fetch(url);
-        const data = await response.json();
-        
-        if (data.s === 'ok') {
-          timeSeries = {};
-          data.t.forEach((timestamp, i) => {
-            const date = new Date(timestamp * 1000).toISOString().split('T')[0];
-            timeSeries[date] = {
-              '1. open': data.o[i].toString(),
-              '2. high': data.h[i].toString(),
-              '3. low': data.l[i].toString(),
-              '4. close': data.c[i].toString(),
-              '5. volume': data.v[i].toString()
-            };
-          });
-          source = 'finnhub';
-          dates = Object.keys(timeSeries).sort();
-        }
-      } catch (e) {
-        return res.status(500).json({ error: 'Failed to fetch crypto data' });
-      }
-    }
-  } else {
-    // Fetch stock data - try Twelve Data first (best for Indian)
-    try {
-      const url = `${TWELVE_DATA_BASE}/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&outputsize=100&apikey=${TWELVE_DATA_API_KEY}`;
-      const response = await fetch(url);
-      const data = await response.json();
-      
-      if (data.values && data.values.length > 0) {
-        timeSeries = {};
-        data.values.forEach(v => {
-          timeSeries[v.datetime] = {
-            '1. open': v.open,
-            '2. high': v.high,
-            '3. low': v.low,
-            '4. close': v.close,
-            '5. volume': v.volume
-          };
-        });
-        source = 'twelvedata';
-        dates = Object.keys(timeSeries).sort();
-      }
-    } catch (e) {
-      // Continue to Alpha Vantage
-    }
-    
-    // Fallback to Alpha Vantage
-    if (!timeSeries) {
-      try {
-        const url = `${ALPHA_VANTAGE_BASE}?function=TIME_SERIES_DAILY&symbol=${encodeURIComponent(normalizedSymbol)}&outputsize=compact&apikey=${ALPHA_VANTAGE_API_KEY}`;
-        const response = await fetch(url);
-        const data = await response.json();
-        
-        if (data['Time Series (Daily)']) {
-          timeSeries = data['Time Series (Daily)'];
-          source = 'alphavantage';
-          dates = Object.keys(timeSeries).sort();
-        }
-      } catch (e) {
-        // Continue to Finnhub
-      }
-    }
-    
-    // Fallback to Finnhub
-    if (!timeSeries) {
-      try {
-        const to = Math.floor(Date.now() / 1000);
-        const from = to - 365 * 24 * 60 * 60; // 1 year
-        const url = `${FINNHUB_BASE}/stock/candle?symbol=${encodeURIComponent(normalizedSymbol)}&resolution=D&from=${from}&to=${to}&token=${FINNHUB_API_KEY}`;
-        const response = await fetch(url);
-        const data = await response.json();
-        
-        if (data.s === 'ok') {
-          timeSeries = {};
-          data.t.forEach((timestamp, i) => {
-            const date = new Date(timestamp * 1000).toISOString().split('T')[0];
-            timeSeries[date] = {
-              '1. open': data.o[i].toString(),
-              '2. high': data.h[i].toString(),
-              '3. low': data.l[i].toString(),
-              '4. close': data.c[i].toString(),
-              '5. volume': data.v[i].toString()
-            };
-          });
-          source = 'finnhub';
-          dates = Object.keys(timeSeries).sort();
-        }
-      } catch (e) {
-        // Continue to yfinance fallback
-      }
-    }
-    
-    // Final fallback to yfinance (works for all stocks)
-    if (!timeSeries) {
-      try {
-        const url = `http://localhost:3009/api/yfinance/history?symbol=${encodeURIComponent(normalizedSymbol)}&period=60d`;
-        const response = await fetch(url);
-        const data = await response.json();
-        
-        if (data.data && data.data['Time Series (Daily)']) {
-          timeSeries = data.data['Time Series (Daily)'];
-          source = 'yfinance';
-          dates = Object.keys(timeSeries).sort();
-        }
-      } catch (e) {
-        // Continue to error
-      }
-    }
-  }
-
-  if (!timeSeries || dates.length === 0) {
-      return res.status(404).json({ error: 'No data available for this symbol' });
-    }
-
-    // Get last 60 trading days for prediction
-    const recentDates = dates.slice(-60);
-    const closes = recentDates.map(d => parseFloat(timeSeries[d]['4. close']));
-    const highs = recentDates.map(d => parseFloat(timeSeries[d]['2. high']));
-    const lows = recentDates.map(d => parseFloat(timeSeries[d]['3. low']));
-    const volumes = recentDates.map(d => parseInt(timeSeries[d]['5. volume']));
-  
-    const prediction = predictTrendAdvanced(closes, highs, lows, volumes, 5);
-  
-    // Detect if symbol is USD-based (needs conversion to INR)
-    const isIndianStock = normalizedSymbol.endsWith('.NS') || normalizedSymbol.endsWith('.BO') || normalizedSymbol.endsWith('.BSE');
-    const isCrypto = type === 'crypto';
-    const isUSStock = type === 'stock' && !isIndianStock;
-    const needsUsdToInr = isCrypto || isUSStock;
-  
-    // Also return the chart data (last 60 days) - convert to INR if needed
-    const chartData = recentDates.map(d => ({
+  res.json({
+    symbol,
+    source: 'yahoo',
+    lastUpdated: dates.at(-1),
+    ...result,
+    low: result.low * fx,
+    high: result.high * fx,
+    ma20: result.ma20 * fx,
+    currentPrice: closes.at(-1) * fx,
+    chartData: dates.slice(-60).map(d => ({
       date: d,
-      open: needsUsdToInr ? parseFloat(timeSeries[d]['1. open']) * USD_TO_INR : parseFloat(timeSeries[d]['1. open']),
-      high: needsUsdToInr ? parseFloat(timeSeries[d]['2. high']) * USD_TO_INR : parseFloat(timeSeries[d]['2. high']),
-      low: needsUsdToInr ? parseFloat(timeSeries[d]['3. low']) * USD_TO_INR : parseFloat(timeSeries[d]['3. low']),
-      close: needsUsdToInr ? parseFloat(timeSeries[d]['4. close']) * USD_TO_INR : parseFloat(timeSeries[d]['4. close']),
-      volume: parseInt(timeSeries[d]['5. volume'])
-    }));
-  
-    // Convert prediction prices to INR if needed
-    const lastClose = chartData[chartData.length - 1].close;
-    const predictedPrice = needsUsdToInr ? prediction.predictedPrice * USD_TO_INR : prediction.predictedPrice;
-    const expectedReturn = prediction.expectedReturn;
-  
-    // Calculate verdict and budget-based returns
-    let verdict = 'HOLD';
-    let verdictReason = '';
-  
-    if (prediction.direction === 'RISE' && prediction.confidence >= 60) {
-      verdict = 'BUY';
-      verdictReason = `Strong bullish signal with ${prediction.confidence}% confidence. Expected return: ${expectedReturn.toFixed(2)}% over 5 days.`;
-    } else if (prediction.direction === 'FALL' && prediction.confidence >= 60) {
-      verdict = 'SELL';
-      verdictReason = `Strong bearish signal with ${prediction.confidence}% confidence. Expected decline: ${Math.abs(expectedReturn).toFixed(2)}% over 5 days.`;
-    } else if (prediction.direction === 'RISE' && prediction.confidence >= 40) {
-      verdict = 'BUY';
-      verdictReason = `Moderate bullish signal with ${prediction.confidence}% confidence. Expected return: ${expectedReturn.toFixed(2)}% over 5 days.`;
-    } else if (prediction.direction === 'FALL' && prediction.confidence >= 40) {
-      verdict = 'SELL';
-      verdictReason = `Moderate bearish signal with ${prediction.confidence}% confidence. Expected decline: ${Math.abs(expectedReturn).toFixed(2)}% over 5 days.`;
-    } else {
-      verdict = 'HOLD';
-      verdictReason = `Weak signal (${prediction.confidence}% confidence). Price likely to stay range-bound.`;
-    }
-  
-    // Budget-based calculation (will be computed on frontend with user input)
-    const budgetInfo = {
-      currency: 'INR',
-      currentPrice: lastClose,
-      predictedPrice: predictedPrice,
-      expectedReturnPercent: expectedReturn,
-      verdict,
-      verdictReason,
-      // For frontend calculation: investAmount * (1 + expectedReturn/100)
-      calculateReturns: (investAmount) => {
-        const shares = investAmount / lastClose;
-        const futureValue = shares * predictedPrice;
-        const profit = futureValue - investAmount;
-        return { shares: shares.toFixed(4), futureValue: futureValue.toFixed(2), profit: profit.toFixed(2) };
-      }
-    };
-  
-    res.json({
-      symbol,
-      type,
-      source,
-      prediction: {
-        ...prediction,
-        predictedPrice: Math.round(predictedPrice * 100) / 100,
-        // Convert indicator values to INR if needed
-        indicators: needsUsdToInr ? {
-          ...prediction.indicators,
-          ma5: Math.round(prediction.indicators.ma5 * USD_TO_INR * 100) / 100,
-          ma10: Math.round(prediction.indicators.ma10 * USD_TO_INR * 100) / 100,
-          ma20: Math.round(prediction.indicators.ma20 * USD_TO_INR * 100) / 100,
-        } : prediction.indicators
-      },
-      chartData,
-      lastUpdated: dates[dates.length - 1],
-      isIndianStock,
-      budgetInfo
-    });
-});
-
-// Get quote (real-time price)
-app.get('/api/quote', async (req, res) => {
-  const { symbol } = req.query;
-  if (!symbol) {
-    return res.status(400).json({ error: 'Symbol parameter is required' });
-  }
-
-  try {
-    const url = `${FINNHUB_BASE}/quote?symbol=${encodeURIComponent(symbol)}&token=${FINNHUB_API_KEY}`;
-    const response = await fetch(url);
-    const data = await response.json();
-    
-    if (data.c !== undefined) {
-      res.json({ source: 'finnhub', data });
-    } else {
-      res.status(404).json({ error: 'Quote not found' });
-    }
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch quote' });
-  }
-});
+      open: series[d]['1. open'] * fx,
+      high: series[d]['2. high'] * fx,
+      low: series[d]['3. low'] * fx,
+      close: series[d]['4. close'] * fx,
+      volume: Number(series[d]['5. volume'])
+    }))
+  });
+}));
 
 app.listen(PORT, () => {
   console.log(`Stock Analyzer running on http://localhost:${PORT}`);
+}).on('error', e => {
+  console.error(e.code === 'EADDRINUSE'
+    ? `Port ${PORT} is already in use. Close the other server window, then start again.`
+    : e.message);
+  process.exit(1);
 });
